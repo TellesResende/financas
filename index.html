@@ -54,7 +54,7 @@ h3{margin:16px 0 4px;font-size:13px;font-weight:600;color:#5F6368}
 .alert{background:#FFF7ED;border:1px solid #FED7AA;border-radius:16px;padding:14px;display:flex;gap:10px;font-size:13px;line-height:1.45;color:#7C2D12}
 .note{background:#EEF2FF;border-radius:16px;padding:14px;color:#312E81;font-size:12px;line-height:1.55}
 nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #E2DFD8;padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
-nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav button{min-height:52px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:#5F6368;font:inherit;font-size:12px;font-weight:500;cursor:pointer}
 nav button[aria-current=page]{color:#0F766E;font-weight:600}
 #status{font-size:12px;text-align:center;color:#5F6368;padding:6px 16px 0}
@@ -94,7 +94,8 @@ var ICON = {
   resumo: '<path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/>',
   gastos: '<path d="M21 12a9 9 0 11-9-9v9z"/><path d="M15 3.5A9 9 0 0120.5 9H15z"/>',
   medias: '<path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/>',
-  fixos: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
+  fixos: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  carteira: '<path d="M19 7V5a1 1 0 00-1-1H5a2 2 0 000 4h14a1 1 0 011 1v4"/><path d="M3 6v12a2 2 0 002 2h14a1 1 0 001-1v-3"/><path d="M21 12h-4a2 2 0 000 4h4z"/>'
 };
 function svg(p, s, c) { return '<svg width="' + (s || 22) + '" height="' + (s || 22) + '" viewBox="0 0 24 24" fill="none" stroke="' + (c || 'currentColor') + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -139,7 +140,7 @@ function mes(d) { ST.k = Math.max(0, Math.min(11, ST.k + d)); render(); }
 function filtro(f) { ST.filtro = f; render(); }
 
 function tabs() {
-  var t = [['resumo', 'Resumo'], ['gastos', 'Gastos'], ['medias', 'Médias'], ['fixos', 'Fixos']];
+  var t = [['resumo', 'Resumo'], ['gastos', 'Gastos'], ['medias', 'Médias'], ['fixos', 'Fixos'], ['carteira', 'Carteira']];
   document.getElementById('tabs').innerHTML = t.map(function (x) {
     return '<button onclick="go(\'' + x[0] + '\')"' + (ST.tab === x[0] ? ' aria-current="page"' : '') + '>' + svg(ICON[x[0]]) + x[1] + '</button>';
   }).join('');
@@ -157,7 +158,7 @@ function headSimples(sub, tit) {
 function render() {
   tabs();
   if (!D) return;
-  var h = ST.tab === 'resumo' ? vResumo() : ST.tab === 'gastos' ? vGastos() : ST.tab === 'medias' ? vMedias() : vFixos();
+  var h = ST.tab === 'resumo' ? vResumo() : ST.tab === 'gastos' ? vGastos() : ST.tab === 'medias' ? vMedias() : ST.tab === 'carteira' ? vCarteira() : vFixos();
   document.getElementById('view').innerHTML = h;
 }
 
@@ -313,6 +314,53 @@ function vFixos() {
         '<span class="num small muted" style="width:120px;text-align:right">' + x.n + '/' + x.N + (x.n === x.N ? ' · última' : ' · até ' + x.fim) + '</span></div></div>';
     }).join('') + (p.length ? '' : '<div class="li muted">Nenhuma parcela nos últimos 45 dias.</div>') + '</section></main>';
   return h;
+}
+
+function vCarteira() {
+  var c = D.carteira || {};
+  var h = headSimples('Saldos nos bancos', 'Carteira') + '<main>';
+  if (!c.contas) return h + '<section class="card"><p class="muted" style="margin:0">' + (c.erro ? 'Não consegui ler os bancos agora. Toque em atualizar daqui a pouco.' : 'Carregando os saldos…') + '</p></section></main>';
+  var grupos = {}, ordem = [], total = 0;
+  function grupo(nome) { if (!grupos[nome]) { grupos[nome] = { linhas: [], total: 0, vazias: 0 }; ordem.push(nome); } return grupos[nome]; }
+  c.contas.forEach(function (a) {
+    var gNome = a.banco.indexOf('XP') >= 0 ? 'XP' : a.banco, g = grupo(gNome);
+    var rot = gNome === 'XP' ? 'Conta ' + a.banco : 'Conta (disponível)';
+    g.linhas.push([rot, a.saldo || 0, false]); g.total += a.saldo || 0;
+    (a.caixinhas || []).forEach(function (x) {
+      if (x.valor) { g.linhas.push([x.nome, x.valor, true]); g.total += x.valor; } else g.vazias++;
+    });
+  });
+  (c.invest || []).forEach(function (i) { var g = grupo('Investimentos'); g.linhas.push([i.nome, i.valor, false]); g.total += i.valor; });
+  ordem.forEach(function (n) { total += grupos[n].total; });
+  ordem.sort(function (a, b) { return grupos[b].total - grupos[a].total; });
+  var quando = c.bancosAt ? new Date(c.bancosAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : '';
+  h += '<section class="dark"><div class="dmuted" style="font-size:13px">Total nas contas e caixinhas</div>' +
+    '<div class="num" style="font-size:38px;font-weight:700;margin-top:4px;color:#5EEAD4">' + brl(total) + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' + ordem.map(function (n) {
+      return '<span class="chip" style="margin-top:0">' + esc(n) + ' <strong class="num" style="color:#fff">' + brl(grupos[n].total) + '</strong></span>';
+    }).join('') + '</div>' +
+    (quando ? '<div class="small dmuted" style="margin-top:12px">Saldos que os bancos informaram em ' + quando + '</div>' : '') + '</section>';
+  ordem.forEach(function (n) {
+    var g = grupos[n];
+    h += '<section class="card" style="padding:6px 18px"><div class="row" style="padding:12px 0 4px"><h2>' + esc(n) + '</h2><span class="num" style="white-space:nowrap;font-size:16px;font-weight:700">' + brl(g.total) + '</span></div>' +
+      g.linhas.map(function (l) {
+        return '<div class="li" style="display:flex;align-items:center;gap:10px">' +
+          (l[2] ? '<span style="width:8px;height:8px;border-radius:4px;background:#0F766E;flex-shrink:0;margin-left:4px"></span>' : '') +
+          '<span style="flex:1;min-width:0;font-size:14px;' + (l[2] ? '' : 'font-weight:500') + '">' + (l[2] ? 'Caixinha · ' : '') + esc(l[0]) + '</span>' +
+          '<span class="num" style="white-space:nowrap;font-size:15px;font-weight:600' + (l[1] ? '' : ';color:#5F6368') + '">' + brl(l[1]) + '</span></div>';
+      }).join('') +
+      (g.vazias ? '<div class="small muted" style="padding:2px 0 12px">+ ' + g.vazias + (g.vazias > 1 ? ' caixinhas vazias' : ' caixinha vazia') + '</div>' : '') + '</section>';
+  });
+  if ((c.cartoes || []).length) {
+    h += '<section class="card"><h2>Cartões de crédito</h2>' + c.cartoes.map(function (k) {
+      var p = k.limite ? Math.round(k.usado / k.limite * 100) : 0;
+      return '<div class="li"><div class="row"><span style="font-size:14px;font-weight:500;min-width:0">' + esc(k.nome.replace('Cartão ', '')) + (k.final ? ' · final ' + esc(k.final) : '') + '</span><span class="num" style="white-space:nowrap;font-size:15px;font-weight:600">' + brl(k.usado) + '</span></div>' +
+        '<div class="bar" style="overflow:hidden"><i style="background:' + (p > 80 ? '#B45309' : '#6366F1') + ';width:' + Math.min(p, 100) + '%"></i></div>' +
+        '<div class="num small muted" style="margin-top:5px">usado de ' + brl(k.limite) + ' · livre ' + brl(k.disponivel) + '</div></div>';
+    }).join('') + '<p class="small muted" style="margin:8px 0 0;line-height:1.45">O valor usado inclui as parcelas que ainda vão vencer, não só a fatura do mês.</p></section>';
+  }
+  h += '<section class="note">Só aparecem as contas ligadas pelo Open Finance: XP e Mercado Pago. Os bancos atualizam esses saldos uma vez por dia.</section>';
+  return h + '</main>';
 }
 
 tabs();
