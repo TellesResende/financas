@@ -87,7 +87,7 @@ var KEY = (function () {
   try { if (k) localStorage.setItem('fin_k', k); else k = localStorage.getItem('fin_k'); } catch (e) {}
   return k;
 })();
-var D = null, ST = { tab: 'resumo', k: 0, filtro: 'all', loading: false, gmode: 'cat', forig: 'all', q: '', lc: {}, lload: {} };
+var D = null, ST = { tab: 'resumo', k: 0, filtro: 'all', loading: false, gmode: 'cat', forig: 'all', q: '', lc: {}, lload: {}, pend: null, pload: false };
 var FOLHA = ['Aluguel', 'Seguro de vida', 'Energia', 'Plano de saúde'];
 var NOMES = { 'Aluguel': 'Moradia (PNR)', 'Plano de saúde': 'Plano de saúde (FUSEX)', 'Energia': 'Luz', 'Outros (Necessidades básicas)': 'Outros essenciais', 'Alimentação (Gastos extras)': 'Alimentação fora', 'Alimentação (Necessidades básicas)': 'Alimentação (missão)', 'Assinaturas Mensais (essênciais)': 'Assinaturas essenciais', 'Assinaturas Mensais': 'Assinaturas (lazer)', 'Entretenimento mensal': 'Entretenimento' };
 var ICON = {
@@ -125,6 +125,7 @@ function load(force) {
       if (j.erro) { setStatus('Link sem permissão. Peça o link de novo.', true); return; }
       D = j;
       if (ST.lc[ymDe(0)]) loadLanc(ymDe(0), force);
+      if (ST.pend || D.aconfirmar) loadPend();
       try { localStorage.setItem('fin_d', JSON.stringify(j)); } catch (e) {}
       setStatus('Lançamentos até ' + (D.atualizado || '—') + ' · lido às ' + D.geradoEm.split(' ')[1]);
       render();
@@ -179,7 +180,7 @@ function orcamento(k) {
 function vResumo() {
   var k = ST.k, rec = T('Receita líquida (o que cai na conta)'), g = T('Total de gastos'), s = T('Poupança mensal');
   var idx = validos(), mg = media(g, idx), ms = media(rec, idx) - mg;
-  var h = headMes('Finanças da casa') + '<main>';
+  var h = headMes('Finanças da casa') + '<main>' + avisoPend();
   h += '<section class="dark"><div class="small dmuted" style="font-size:13px">Sobra do mês</div>' +
     '<div class="num" style="font-size:40px;font-weight:700;margin-top:4px;color:' + ((s[k] || 0) >= 0 ? '#5EEAD4' : '#FDBA74') + '">' + brl(s[k]) + '</div>' +
     (k === 0 ? '<div class="small dmuted" style="margin-top:2px">Mês em andamento · lançamentos até ' + esc(D.atualizado) + '</div>' : '') +
@@ -452,7 +453,7 @@ function listaHtml(L) {
 }
 function vLanc() {
   var ym = ymDe(ST.k), L = ST.lc[ym];
-  var h = headMes('Gastos e entradas') + '<main style="gap:10px">' + segG();
+  var h = headMes('Gastos e entradas') + '<main style="gap:10px">' + segG() + blocoPend();
   if (!L) {
     loadLanc(ym);
     return h + '<section class="card"><p class="muted" style="margin:0">Carregando lançamentos…</p></section></main>';
@@ -497,6 +498,120 @@ function abreL(l) {
     '</div></div>';
   fechaL();
   document.body.insertAdjacentHTML('beforeend', html);
+}
+
+/* ===== A confirmar ===== */
+function avisoPend() {
+  var n = D && D.aconfirmar ? D.aconfirmar : 0;
+  if (!n) return '';
+  return '<button onclick="ST.gmode=\'lanc\';go(\'gastos\')" class="alert" style="width:100%;text-align:left;font:inherit;font-size:14px;cursor:pointer;align-items:center">' +
+    svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>', 20, '#B45309') + '<span style="flex:1"><strong>' + n + ' a confirmar</strong> · toque para resolver</span>' + svg('<path d="M9 18l6-6-6-6"/>', 18, '#B45309') + '</button>';
+}
+function loadPend() {
+  if (ST.pload) return;
+  ST.pload = true;
+  fetch(API + '?k=' + encodeURIComponent(KEY) + '&p=1', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      ST.pload = false;
+      if (j.erro || !j.itens) return;
+      ST.pend = j;
+      if (D) D.aconfirmar = j.itens.length + j.pix.length;
+      var foco = document.activeElement && document.activeElement.id === 'buscaL';
+      if (!foco && !document.getElementById('sheetL')) render();
+    })
+    .catch(function () { ST.pload = false; });
+}
+function blocoPend() {
+  if (!ST.pend) { loadPend(); return ''; }
+  var P = ST.pend, n = P.itens.length + P.pix.length;
+  if (!n) return '';
+  var rows = P.itens.map(function (x, i) {
+    return '<div class="li" role="button" tabindex="0" onclick="abreConf(\'i\',' + i + ')" style="display:flex;gap:12px;cursor:pointer;align-items:center"><div style="flex:1;min-width:0">' +
+      '<div class="row"><span style="font-size:14px;font-weight:600;min-width:0">' + esc(x.desc) + '</span><span class="num" style="white-space:nowrap;font-size:15px;font-weight:700">' + brl(x.v) + '</span></div>' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><span class="small muted">' + dataL(x.d) + ' · palpite: ' + esc(x.c) + '</span>' + badgeO(x.g) + '</div></div></div>';
+  }).concat(P.pix.map(function (x, i) {
+    return '<div class="li" role="button" tabindex="0" onclick="abreConf(\'p\',' + i + ')" style="display:flex;gap:12px;cursor:pointer;align-items:center"><div style="flex:1;min-width:0">' +
+      '<div class="row"><span style="font-size:14px;font-weight:600;min-width:0">' + esc(x.desc) + '</span><span class="num" style="white-space:nowrap;font-size:15px;font-weight:700;color:#15803D">+ ' + brl(x.v) + '</span></div>' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap"><span class="small muted">' + (x.d ? dataL(x.d) : '') + ' · dinheiro que entrou</span>' + badgeO('Pix · conta MP') + '</div></div></div>';
+  }));
+  return '<section id="pend" style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:20px;padding:6px 14px">' +
+    '<div class="row" style="padding:10px 0 4px"><h2 style="color:#7C2D12">A confirmar (' + n + ')</h2><span class="small" style="color:#9A3412">toque para resolver</span></div>' + rows.join('') + '</section>';
+}
+function textoClaude(t, x) {
+  return t === 'i'
+    ? 'Dúvida de lançamento: ' + x.d.split('-').reverse().join('/') + ', ' + brl(x.v) + ', "' + x.desc + '", ' + (x.g || 'origem ?') + ', linha ' + x.linha + ' da planilha. O robô colocou em ' + x.c + '.'
+    : 'Pix recebido: ' + (x.d ? x.d.split('-').reverse().join('/') : '') + ', ' + brl(x.v) + ', "' + x.desc + '" (' + x.conta + '). O que faço com ele?';
+}
+function copiaClaude() {
+  var c = ST.conf; if (!c) return;
+  var t = textoClaude(c.t, c.x), m = document.getElementById('cMsg');
+  function ok() { if (m) { m.style.color = '#0F766E'; m.textContent = 'Copiado! Cole numa conversa com o Claude.'; } }
+  try { navigator.clipboard.writeText(t).then(ok, function () { if (m) m.textContent = t; }); } catch (e) { if (m) m.textContent = t; }
+}
+function abreConf(t, i) {
+  var x = t === 'i' ? ST.pend.itens[i] : ST.pend.pix[i];
+  if (!x) return;
+  ST.conf = { t: t, i: i, x: x };
+  var cab = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="width:40px;height:5px;border-radius:3px;background:#DAD7CF;margin-left:calc(50% - 20px)"></span>' +
+    '<button class="hb" aria-label="Fechar" onclick="fechaL()" style="width:36px;height:36px">' + svg('<path d="M18 6L6 18M6 6l12 12"/>', 16) + '</button></div>';
+  var campo = 'width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid #DAD7CF;border-radius:12px;background:#fff;color:#17181C;margin-top:6px';
+  var btn = function (id, txt, prim, fn) { return '<button id="' + id + '" onclick="' + fn + '" style="width:100%;min-height:44px;margin-top:10px;font:inherit;font-size:15px;font-weight:600;border-radius:12px;cursor:pointer;' + (prim ? 'background:#0F766E;color:#fff;border:0' : 'background:#fff;color:#17181C;border:1px solid #DAD7CF') + '">' + txt + '</button>'; };
+  var corpo;
+  if (t === 'i') {
+    var cats = ST.pend.categorias || [], obs0 = String(x.o).replace(/^\d+\/\d+\s+/, '').replace(/\s*\(confirmar\)/, '');
+    corpo = '<div class="small muted">' + dataL(x.d) + ' · linha ' + x.linha + '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h2 style="font-size:19px;min-width:0">' + esc(x.desc) + '</h2><span class="num" style="font-size:22px;font-weight:700;white-space:nowrap">' + brl(x.v) + '</span></div>' +
+      '<div style="margin:8px 0 4px">' + badgeO(x.g) + '</div>' +
+      '<label class="small muted" style="display:block;margin-top:12px">Categoria<select id="cCat" style="' + campo + '">' +
+      cats.map(function (c) { return '<option value="' + esc(c.nome) + '"' + (c.nome === x.c ? ' selected' : '') + '>' + esc(c.nome) + ' · ' + esc(c.tipo) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="small muted" style="display:block;margin-top:12px">O que foi<input id="cObs" maxlength="120" value="' + esc(obs0) + '" style="' + campo + '"></label>' +
+      '<label style="display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:600;cursor:pointer"><input id="cLembra" type="checkbox" onchange="document.getElementById(\'cTermo\').disabled=!this.checked" style="width:20px;height:20px">Lembrar sempre (o robô aprende)</label>' +
+      '<input id="cTermo" disabled maxlength="40" value="' + esc(x.termo || '') + '" aria-label="Texto que o robô vai procurar" style="' + campo + '">' +
+      '<div class="small muted" style="margin-top:4px">O robô vai usar essa categoria sempre que a descrição tiver esse texto.</div>' +
+      btn('cSalvar', 'Salvar', true, 'salvaConf()') + btn('cClaude', 'Perguntar ao Claude', false, 'copiaClaude()');
+  } else {
+    corpo = '<div class="small muted">' + (x.d ? dataL(x.d) + ' · ' : '') + esc(x.conta) + '</div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h2 style="font-size:19px;min-width:0">' + esc(x.desc) + '</h2><span class="num" style="font-size:22px;font-weight:700;white-space:nowrap;color:#15803D">+ ' + brl(x.v) + '</span></div>' +
+      '<p class="small muted" style="line-height:1.45">Dinheiro que entrou de outra pessoa. Se for reembolso de um gasto, use "Perguntar ao Claude" para abater do gasto certo.</p>' +
+      '<label class="small muted" style="display:block;margin-top:6px">Observação<input id="cObs" maxlength="120" value="' + esc(x.desc) + '" style="' + campo + '"></label>' +
+      btn('cRenda', 'É venda ou renda (lançar)', true, 'salvaPix(\'pixRenda\')') + btn('cIgnora', 'Ignorar', false, 'salvaPix(\'pixIgnorar\')') + btn('cClaude', 'Perguntar ao Claude', false, 'copiaClaude()');
+  }
+  var html = '<div id="sheetL" style="position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end">' +
+    '<div onclick="fechaL()" style="position:absolute;inset:0;background:rgba(23,24,28,.45)"></div>' +
+    '<div role="dialog" aria-label="Confirmar lançamento" style="position:relative;max-width:480px;width:100%;margin:0 auto;background:#fff;border-radius:22px 22px 0 0;padding:10px 20px calc(24px + env(safe-area-inset-bottom));max-height:90vh;overflow-y:auto">' +
+    cab + corpo + '<div id="cMsg" class="small" role="status" style="margin-top:10px;color:#B45309;min-height:18px"></div></div></div>';
+  fechaL();
+  document.body.insertAdjacentHTML('beforeend', html);
+}
+function enviaConf(body, depois) {
+  var m = document.getElementById('cMsg'), bts = document.querySelectorAll('#sheetL button');
+  bts.forEach(function (b) { b.disabled = true; });
+  if (m) { m.style.color = '#5F6368'; m.textContent = 'Salvando…'; }
+  body.k = KEY;
+  fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      bts.forEach(function (b) { b.disabled = false; });
+      if (j.erro) { if (m) { m.style.color = '#B45309'; m.textContent = j.erro; } return; }
+      depois(); fechaL(); ST.lc = {}; ST.lload = {};
+      if (D) D.aconfirmar = ST.pend.itens.length + ST.pend.pix.length;
+      render(); load(true);
+    })
+    .catch(function () {
+      bts.forEach(function (b) { b.disabled = false; });
+      if (m) { m.style.color = '#B45309'; m.textContent = 'Não salvou (sem conexão?). Tente de novo.'; }
+    });
+}
+function salvaConf() {
+  var c = ST.conf; if (!c || c.t !== 'i') return;
+  var body = { acao: 'confirmar', linha: c.x.linha, categoria: document.getElementById('cCat').value, obs: document.getElementById('cObs').value };
+  if (document.getElementById('cLembra').checked) body.termo = document.getElementById('cTermo').value;
+  enviaConf(body, function () { ST.pend.itens.splice(c.i, 1); });
+}
+function salvaPix(acao) {
+  var c = ST.conf; if (!c || c.t !== 'p') return;
+  enviaConf({ acao: acao, id: c.x.id, obs: document.getElementById('cObs').value }, function () { ST.pend.pix.splice(c.i, 1); });
 }
 
 tabs();
